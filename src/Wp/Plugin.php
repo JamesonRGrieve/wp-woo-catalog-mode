@@ -40,6 +40,12 @@ final class Plugin
                     implode(', ', $missing),
                 )) . '</p></div>';
             });
+
+            return;
+        }
+        Enforcement::register();
+        if (is_admin()) {
+            AdminFields::register();
         }
     }
 }

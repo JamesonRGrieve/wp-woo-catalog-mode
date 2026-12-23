@@ -20,10 +20,46 @@ a concern natively, a companion plugin like this one holds it, one plugin per co
 - Usable on its own as a WooCommerce plugin, with an admin UI to view and edit its records.
 - Requires WooCommerce; it does nothing until they are active.
 
+## What it does
+
+Each product and variation can carry three flags, edited on the product's General tab and in each
+variation's panel:
+
+| Flag | On the storefront |
+|---|---|
+| Hide price (with an optional label) | The label replaces the price in the price HTML, the variation form and the Store API (block themes), whose amounts become `null`. |
+| Disable purchasing (with an optional message) | The product can't be added to a cart; the message shows where the buy button was, and as the add-to-cart error. WooCommerce's cart check removes it from carts it is already in. |
+| Hide variation (variations only) | The variation is left out of the variation form and the Store API, and can't be bought. |
+
+A hidden price or disabled purchasing on a product holds for all its variations; a variation's own label or
+message wins over the product's.
+
+## PHP API
+
+```php
+use WooCatalogMode\Flags;
+use WooCatalogMode\Wp\CatalogMode;
+
+// Saves only when the flags differ from what the product has (returns whether it saved).
+CatalogMode::set($productId, new Flags(priceHidden: true, priceLabel: 'Call for price', purchasable: false));
+CatalogMode::set($variationId, new Flags(hidden: true));
+
+// For a caller that saves the product itself: puts the flags on the object (returns whether anything changed).
+CatalogMode::apply($product, new Flags(purchasable: false, purchaseMessage: 'Sold in store only'));
+
+CatalogMode::get($product);       // the product's own flags
+CatalogMode::effective($product); // what the storefront enforces (a variation with its product's flags applied)
+```
+
+`Flags` refuses a label without a hidden price, a message with purchasing enabled, and `apply` refuses to
+hide a product that isn't a variation (hide a product with its catalog visibility). The flags are stored as
+product meta (`_wccm_price_hidden`, `_wccm_price_label`, `_wccm_not_purchasable`, `_wccm_purchase_message`,
+`_wccm_hidden`); a product with no flags carries none of them.
+
 ## Status
 
-Scaffold: the plugin boots, checks its required plugins and runs the full quality gate. The features above
-are tracked on its Deck card (http://192.168.1.12/index.php/apps/deck/board/3/card/401).
+Data model, PHP API, storefront enforcement and admin fields are built, with unit tests. Tracked on the importer's Deck
+card (http://192.168.1.12/index.php/apps/deck/board/12/card/460).
 
 ## Development
 
