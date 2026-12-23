@@ -58,8 +58,7 @@ product meta (`_wccm_price_hidden`, `_wccm_price_label`, `_wccm_not_purchasable`
 
 ## Status
 
-Data model, PHP API, storefront enforcement and admin fields are built, with unit tests. Tracked on the importer's Deck
-card (http://192.168.1.12/index.php/apps/deck/board/12/card/460).
+Data model, PHP API, storefront enforcement and admin fields are built, with unit tests. It has not yet been run end to end on a real WooCommerce store.
 
 ## Development
 
