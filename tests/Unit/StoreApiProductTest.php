@@ -53,6 +53,7 @@ final class StoreApiProductTest extends TestCase
         $objects = ['variations' => array_map(static fn(array $variation): object => (object) $variation, self::ITEM['variations'])] + self::ITEM;
         $item = StoreApiProduct::redact($objects, static fn(int $id): Flags => new Flags(hidden: $id === 11), '');
 
+        self::assertIsArray($item['variations']);
         self::assertCount(1, $item['variations'], 'as WooCommerce gives them');
     }
 

@@ -38,7 +38,10 @@ final class Enforcement
         add_filter('woocommerce_available_variation', self::availableVariation(...), 100, 3);
         add_filter('woocommerce_add_to_cart_validation', self::addToCart(...), 100, 4);
         add_action('woocommerce_single_product_summary', self::summaryMessage(...), 31);
+        add_filter('woocommerce_open_graph_tags', self::openGraph(...), 100, 2);
         add_filter('rest_request_after_callbacks', self::storeApi(...), 100, 3);
+        // The same answers, which WooCommerce writes into its pages for the blocks.
+        add_filter('woocommerce_hydration_request_after_callbacks', self::storeApi(...), 100, 3);
     }
 
     public static function priceHtml(mixed $html, mixed $product): mixed
@@ -77,9 +80,12 @@ final class Enforcement
      */
     public static function children(mixed $ids, mixed $product, mixed $visibleOnly): mixed
     {
-        return is_array($ids) && $visibleOnly === true && $product instanceof WC_Product_Variable
-            ? array_values(array_diff($ids, self::concealed($product, [MetaKeys::HIDDEN])))
-            : $ids;
+        if (!is_array($ids) || $visibleOnly !== true || !$product instanceof WC_Product_Variable) {
+            return $ids;
+        }
+        $hidden = self::concealed($product, [MetaKeys::HIDDEN]);
+
+        return array_values(array_filter($ids, static fn(mixed $id): bool => !is_numeric($id) || !in_array((int) $id, $hidden, true)));
     }
 
     /**
@@ -104,7 +110,8 @@ final class Enforcement
         if (!$product instanceof WC_Product_Variable || $price === '' || self::concealed($product, [MetaKeys::HIDDEN, MetaKeys::PRICE_HIDDEN]) === []) {
             return $price;
         }
-        $shown = $product->get_variation_prices()['price'] ?? [];
+        $prices = $product->get_variation_prices()['price'] ?? [];
+        $shown = array_filter(is_array($prices) ? $prices : [], is_numeric(...));
 
         return $shown === [] ? '' : (string) min($shown);
     }
@@ -117,6 +124,19 @@ final class Enforcement
         }
 
         return $markup;
+    }
+
+    /** Social networks and shop catalogs read it from the page's meta tags. */
+    public static function openGraph(mixed $tags, mixed $product): mixed
+    {
+        if (!is_array($tags) || !$product instanceof WC_Product || !self::flags($product)->priceHidden) {
+            return $tags;
+        }
+
+        return array_values(array_filter(
+            $tags,
+            static fn(mixed $group): bool => !is_array($group) || preg_match('/^(og|product):(sale_)?price/', (string) array_key_first($group)) !== 1,
+        ));
     }
 
     /**
@@ -221,7 +241,7 @@ final class Enforcement
             return $flags;
         }
         foreach ($product->get_children() as $id) {
-            $child = is_numeric($id) ? wc_get_product((int) $id) : null;
+            $child = wc_get_product($id);
             if ($child instanceof WC_Product && CatalogMode::effective($child)->priceHidden) {
                 return $flags->under(new Flags(priceHidden: true));
             }
