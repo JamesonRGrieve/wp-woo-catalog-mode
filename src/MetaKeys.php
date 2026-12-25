@@ -15,7 +15,4 @@ final class MetaKeys
     public const NOT_PURCHASABLE = '_wccm_not_purchasable';
     public const PURCHASE_MESSAGE = '_wccm_purchase_message';
     public const HIDDEN = '_wccm_hidden';
-
-    /** @var list<string> */
-    public const ALL = [self::PRICE_HIDDEN, self::PRICE_LABEL, self::NOT_PURCHASABLE, self::PURCHASE_MESSAGE, self::HIDDEN];
 }

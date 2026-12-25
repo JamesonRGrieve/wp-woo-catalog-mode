@@ -71,6 +71,8 @@ final class CatalogMode
     /**
      * Sets the flags of a product or variation by id and saves it, only when they differ from what it has.
      *
+     * @api
+     *
      * @return bool whether it was saved
      * @throws InvalidArgumentException for an id that isn't a product or variation
      */
