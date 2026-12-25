@@ -7,8 +7,11 @@ declare(strict_types=1);
 namespace WooCatalogMode\Wp;
 
 use WC_Product;
+use WC_Product_Grouped;
+use WC_Product_Variable;
 use WC_Product_Variation;
 use WooCatalogMode\Flags;
+use WooCatalogMode\MetaKeys;
 use WooCatalogMode\StoreApiProduct;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -28,6 +31,10 @@ final class Enforcement
         add_filter('woocommerce_is_purchasable', self::purchasable(...), 100, 2);
         add_filter('woocommerce_variation_is_purchasable', self::purchasable(...), 100, 2);
         add_filter('woocommerce_variation_is_visible', self::variationVisible(...), 100, 4);
+        add_filter('woocommerce_get_children', self::children(...), 100, 3);
+        add_filter('woocommerce_variation_prices', self::range(...), 100, 2);
+        add_filter('woocommerce_product_get_price', self::startingPrice(...), 100, 2);
+        add_filter('woocommerce_structured_data_product', self::structuredData(...), 100, 2);
         add_filter('woocommerce_available_variation', self::availableVariation(...), 100, 3);
         add_filter('woocommerce_add_to_cart_validation', self::addToCart(...), 100, 4);
         add_action('woocommerce_single_product_summary', self::summaryMessage(...), 31);
@@ -39,7 +46,7 @@ final class Enforcement
         if (!$product instanceof WC_Product) {
             return $html;
         }
-        $flags = CatalogMode::effective($product);
+        $flags = self::flags($product);
 
         return $flags->priceHidden ? self::label($flags) : $html;
     }
@@ -61,6 +68,55 @@ final class Enforcement
         }
 
         return !CatalogMode::get($variation)->hidden;
+    }
+
+    /**
+     * The blocks list a product's variations by these IDs, without asking whether each is visible.
+     *
+     * @return array<array-key, mixed>|mixed
+     */
+    public static function children(mixed $ids, mixed $product, mixed $visibleOnly): mixed
+    {
+        return is_array($ids) && $visibleOnly === true && $product instanceof WC_Product_Variable
+            ? array_values(array_diff($ids, self::concealed($product, [MetaKeys::HIDDEN])))
+            : $ids;
+    }
+
+    /**
+     * A variable product's price range is that of the variations whose price is shown.
+     *
+     * @param mixed $prices the prices, sale prices and regular prices by variation ID
+     * @return array<array-key, mixed>|mixed
+     */
+    public static function range(mixed $prices, mixed $product): mixed
+    {
+        if (!is_array($prices) || !$product instanceof WC_Product_Variable) {
+            return $prices;
+        }
+        $concealed = array_flip(self::concealed($product, [MetaKeys::HIDDEN, MetaKeys::PRICE_HIDDEN]));
+
+        return array_map(static fn(mixed $byId): mixed => is_array($byId) ? array_diff_key($byId, $concealed) : $byId, $prices);
+    }
+
+    /** What a variable product costs from: WooCommerce stores the lowest of all its variations. */
+    public static function startingPrice(mixed $price, mixed $product): mixed
+    {
+        if (!$product instanceof WC_Product_Variable || $price === '' || self::concealed($product, [MetaKeys::HIDDEN, MetaKeys::PRICE_HIDDEN]) === []) {
+            return $price;
+        }
+        $shown = $product->get_variation_prices()['price'] ?? [];
+
+        return $shown === [] ? '' : (string) min($shown);
+    }
+
+    /** Search engines read the price from the page's product data. */
+    public static function structuredData(mixed $markup, mixed $product): mixed
+    {
+        if (is_array($markup) && $product instanceof WC_Product && self::flags($product)->priceHidden) {
+            unset($markup['offers']);
+        }
+
+        return $markup;
     }
 
     /**
@@ -154,7 +210,50 @@ final class Enforcement
     {
         $product = wc_get_product($id);
 
-        return $product instanceof WC_Product ? CatalogMode::effective($product) : Flags::none();
+        return $product instanceof WC_Product ? self::flags($product) : Flags::none();
+    }
+
+    /** The product's flags; a group's price is made of its products' prices, so one that is hidden hides it. */
+    private static function flags(WC_Product $product): Flags
+    {
+        $flags = CatalogMode::effective($product);
+        if (!$product instanceof WC_Product_Grouped || $flags->priceHidden) {
+            return $flags;
+        }
+        foreach ($product->get_children() as $id) {
+            $child = is_numeric($id) ? wc_get_product((int) $id) : null;
+            if ($child instanceof WC_Product && CatalogMode::effective($child)->priceHidden) {
+                return $flags->under(new Flags(priceHidden: true));
+            }
+        }
+
+        return $flags;
+    }
+
+    /**
+     * The product's variations with one of these flags. WordPress keeps the answer until a product changes.
+     *
+     * @param list<string> $flags meta keys
+     * @return list<int>
+     */
+    private static function concealed(WC_Product_Variable $product, array $flags): array
+    {
+        if ($product->get_id() < 1) {
+            return [];
+        }
+        $any = ['relation' => 'OR'];
+        foreach ($flags as $flag) {
+            $any[] = ['key' => $flag, 'value' => MetaKeys::YES];
+        }
+
+        return array_values(array_filter(get_posts([
+            'post_type' => 'product_variation',
+            'post_parent' => $product->get_id(),
+            'post_status' => 'any',
+            'numberposts' => -1,
+            'fields' => 'ids',
+            'meta_query' => $any,
+        ]), is_int(...)));
     }
 
     /** @param array<array-key, mixed> $item */

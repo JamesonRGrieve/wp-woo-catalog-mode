@@ -5,6 +5,8 @@
 python3 -I tests/WordPress <site url>, with WP set to the wp command.
 """
 
+import json
+import re
 import sys
 
 from shop import Shop, at
@@ -25,15 +27,19 @@ CatalogMode::set($quiet, new Flags(priceHidden: true, priceLabel: 'Call for pric
 CatalogMode::set($shown, new Flags(purchasable: false, purchaseMessage: 'In our showroom only'));
 $size = new WC_Product_Attribute();
 $size->set_name('Size');
-$size->set_options(['Small', 'Large']);
+$size->set_options(['Small', 'Large', 'Tiny']);
 $size->set_visible(true);
 $size->set_variation(true);
+$set = new WC_Product_Grouped();
+$set->set_name('Kettle set');
+$set->set_children([$quiet, $plain]);
+$set = $set->save();
 $parent = new WC_Product_Variable();
 $parent->set_name('Sized kettle');
 $parent->set_attributes([$size]);
 $sized = $parent->save();
 $ids = [];
-foreach (['Small' => '44.56', 'Large' => '45.67'] as $name => $price) {
+foreach (['Small' => '44.56', 'Large' => '45.67', 'Tiny' => '40.12'] as $name => $price) {
     $variation = new WC_Product_Variation();
     $variation->set_parent_id($sized);
     $variation->set_attributes(['size' => $name]);
@@ -41,10 +47,16 @@ foreach (['Small' => '44.56', 'Large' => '45.67'] as $name => $price) {
     $ids[$name] = $variation->save();
 }
 CatalogMode::set($ids['Large'], new Flags(hidden: true));
+CatalogMode::set($ids['Tiny'], new Flags(priceHidden: true));
 WC_Product_Variable::sync($sized);
 echo wp_json_encode(['plain' => $plain, 'quiet' => $quiet, 'display' => $shown, 'sized' => $sized,
-    'small' => $ids['Small'], 'large' => $ids['Large']]);
+    'small' => $ids['Small'], 'large' => $ids['Large'], 'tiny' => $ids['Tiny'], 'set' => $set]);
 """
+
+
+def leaks(page: str, amount: str) -> list[str]:
+    """Find an amount in a page, with what stands around it."""
+    return re.findall(f".{{0,80}}(?:{re.escape(amount)}|{amount.replace('.', '')}).{{0,40}}", page)
 
 
 def price(shop: Shop) -> None:
@@ -52,7 +64,7 @@ def price(shop: Shop) -> None:
     who = shop.visitor()
     page = who.page(shop.id["quiet"])
     shop.check("the label stands where the price was", passed="Call for price" in page, found=page[:300])
-    shop.check("and the price is nowhere on the page", passed="42.34" not in page and "4234" not in page)
+    shop.check("and the price is nowhere on the page", passed=not leaks(page, "42.34"), found=leaks(page, "42.34"))
     status, item = who.store(f"products/{shop.id['quiet']}")
     amounts = [at(item, "prices", name) for name in ("price", "regular_price", "sale_price")]
     shop.check("nor in what the blocks read", passed=status == 200 and amounts == [None] * 3, found=item)
@@ -79,11 +91,27 @@ def variation(shop: Shop) -> None:
     """Look for a hidden variation, and try to buy it."""
     who = shop.visitor()
     page = who.page(shop.id["sized"])
-    shop.check("the form offers the other variation only", passed="44.56" in page and "45.67" not in page)
+    shop.check(
+        "the form offers the other variation only",
+        passed="44.56" in page and not leaks(page, "45.67"),
+        found=leaks(page, "45.67"),
+    )
     item = who.store(f"products/{shop.id['sized']}")[1]
     listed = at(item, "variations")
     ids = [at(one, "id") for one in listed] if isinstance(listed, list) else None
-    shop.check("so do the blocks", passed=ids == [shop.id["small"]], found=item)
+    shop.check("so do the blocks", passed=ids == [shop.id["small"], shop.id["tiny"]], found=item)
+    amounts = json.dumps(at(item, "prices"))
+    hidden = [amount for amount in ("4567", "4012") if amount in amounts]
+    shop.check("whose price is that of what is shown", passed="4456" in amounts and not hidden, found=amounts)
+    shop.check("nor is one whose price only is hidden", passed=not leaks(page, "40.12"), found=leaks(page, "40.12"))
+    page = who.page(shop.id["set"])
+    shop.check(
+        "nor is it in a group's price",
+        passed="Kettle set" in page and not leaks(page, "42.34"),
+        found=leaks(page, "42.34"),
+    )
+    amounts = json.dumps(at(who.store(f"products/{shop.id['set']}")[1], "prices"))
+    shop.check("nor in the group's for the blocks", passed="4234" not in amounts, found=amounts)
     status, answer = who.add(shop.id["large"])
     shop.check("and it can't be added", passed=status >= 400 and who.lines() == [], found=answer)
 

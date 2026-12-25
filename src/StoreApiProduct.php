@@ -45,7 +45,12 @@ final class StoreApiProduct
         if (is_array($item['variations'] ?? null)) {
             $item['variations'] = array_values(array_filter(
                 $item['variations'],
-                static fn(mixed $variation): bool => !is_array($variation) || !is_int($variation['id'] ?? null) || !$flagsOf($variation['id'])->hidden,
+                static function (mixed $variation) use ($flagsOf): bool {
+                    // WooCommerce gives them as objects.
+                    $id = is_array($variation) ? $variation['id'] ?? null : (is_object($variation) ? get_object_vars($variation)['id'] ?? null : null);
+
+                    return !is_int($id) || !$flagsOf($id)->hidden;
+                },
             ));
         }
 

@@ -31,6 +31,9 @@ variation's panel:
 | Disable purchasing (with an optional message) | The product can't be added to a cart; the message shows where the buy button was, and as the add-to-cart error. WooCommerce's cart check removes it from carts it is already in. |
 | Hide variation (variations only) | The variation is left out of the variation form and the Store API, and can't be bought. |
 
+A price range covers only the variations whose price is shown, a group with a hidden price in it shows none, and the data
+for search engines leaves a hidden price out. The shop's price filter still counts every price.
+
 A hidden price or disabled purchasing on a product holds for all its variations; a variation's own label or
 message wins over the product's.
 
