@@ -99,7 +99,7 @@ final readonly class Flags
     public static function fromMeta(callable $meta): self
     {
         $yes = static fn(string $key): bool => $meta($key) === MetaKeys::YES;
-        $text = static fn(string $key): ?string => is_string($meta($key)) ? $meta($key) : null;
+        $text = static fn(string $key): ?string => Read::string($meta($key));
         $priceHidden = $yes(MetaKeys::PRICE_HIDDEN);
         $purchasable = !$yes(MetaKeys::NOT_PURCHASABLE);
 

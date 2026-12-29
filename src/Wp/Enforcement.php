@@ -12,6 +12,7 @@ use WC_Product_Variable;
 use WC_Product_Variation;
 use WooCatalogMode\Flags;
 use WooCatalogMode\MetaKeys;
+use WooCatalogMode\Read;
 use WooCatalogMode\StoreApiProduct;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -110,8 +111,8 @@ final class Enforcement
         if (!$product instanceof WC_Product_Variable || $price === '' || self::concealed($product, [MetaKeys::HIDDEN, MetaKeys::PRICE_HIDDEN]) === []) {
             return $price;
         }
-        $prices = $product->get_variation_prices()['price'] ?? [];
-        $shown = array_filter(is_array($prices) ? $prices : [], is_numeric(...));
+        $prices = Read::array($product->get_variation_prices()['price'] ?? null);
+        $shown = array_filter($prices, is_numeric(...));
 
         return $shown === [] ? '' : (string) min($shown);
     }
@@ -279,7 +280,9 @@ final class Enforcement
     /** @param array<array-key, mixed> $item */
     private static function labelFor(array $item): string
     {
-        return is_int($item['id'] ?? null) ? self::label(self::flagsOf($item['id'])) : '';
+        $id = Read::whole($item['id'] ?? null);
+
+        return $id === null ? '' : self::label(self::flagsOf($id));
     }
 
     private static function label(Flags $flags): string

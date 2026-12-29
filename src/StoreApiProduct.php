@@ -29,7 +29,7 @@ final class StoreApiProduct
         }
         $flags = $flagsOf($id);
         if ($flags->priceHidden) {
-            $prices = is_array($item['prices'] ?? null) ? $item['prices'] : [];
+            $prices = Read::array($item['prices'] ?? null);
             foreach (self::AMOUNTS as $field) {
                 if (array_key_exists($field, $prices)) {
                     $prices[$field] = null;
@@ -44,12 +44,12 @@ final class StoreApiProduct
         }
         if (is_array($item['variations'] ?? null)) {
             $item['variations'] = array_values(array_filter(
-                $item['variations'],
+                Read::array($item['variations']),
                 static function (mixed $variation) use ($flagsOf): bool {
                     // WooCommerce gives them as objects.
-                    $id = is_array($variation) ? $variation['id'] ?? null : (is_object($variation) ? get_object_vars($variation)['id'] ?? null : null);
+                    $id = Read::whole((is_object($variation) ? get_object_vars($variation) : Read::array($variation))['id'] ?? null);
 
-                    return !is_int($id) || !$flagsOf($id)->hidden;
+                    return $id === null || !$flagsOf($id)->hidden;
                 },
             ));
         }
